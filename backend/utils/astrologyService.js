@@ -7,6 +7,12 @@ const ZODIAC_SIGNS = [
   'Libra', 'Scorpio', 'Sagittarius', 'Capricorn', 'Aquarius', 'Pisces',
 ];
 
+const NAKSHATRAS = [
+  'Ashwini', 'Bharani', 'Krittika', 'Rohini', 'Mrigashira', 'Ardra', 'Punarvasu', 'Pushya', 'Ashlesha',
+  'Magha', 'Purva Phalguni', 'Uttara Phalguni', 'Hasta', 'Chitra', 'Swati', 'Vishakha', 'Anuradha', 'Jyeshtha',
+  'Mula', 'Purva Ashadha', 'Uttara Ashadha', 'Shravana', 'Dhanishta', 'Shatabhisha', 'Purva Bhadrapada', 'Uttara Bhadrapada', 'Revati',
+];
+
 const COMMON_CITIES = {
   mumbai: { resolvedPlace: 'Mumbai, India', latitude: 19.076, longitude: 72.8777, timezone: 5.5 },
   delhi: { resolvedPlace: 'New Delhi, India', latitude: 28.6139, longitude: 77.209, timezone: 5.5 },
@@ -121,26 +127,42 @@ function normalizePlanetsResponse(data) {
     rawList.push(...Object.values(root));
   }
 
-  const planets = rawList
-    .filter((p) => p && typeof p === 'object' && (p.name || p.planet_name))
-    .map((p) => {
-      const fullDeg = p.fullDegree !== undefined ? Number(p.fullDegree) : null;
-      const normDeg = p.normDegree !== undefined ? Number(p.normDegree) : fullDeg !== null ? fullDeg % 30 : null;
-      const sign =
-        p.sign ||
-        p.zodiac_sign_name ||
-        (p.current_sign ? ZODIAC_SIGNS[Number(p.current_sign) - 1] : null) ||
-        (fullDeg !== null ? ZODIAC_SIGNS[Math.floor((fullDeg % 360) / 30)] : 'Unknown');
+  const seen = new Set();
+  const planets = [];
 
-      return {
-        name: String(p.name || p.planet_name).trim(),
-        sign,
-        normDegree: normDeg !== null && !Number.isNaN(normDeg) ? Number(normDeg.toFixed(2)) : null,
-        nakshatra: p.nakshatra || '-',
-        house: p.house !== undefined ? Number(p.house) : null,
-        isRetro: p.isRetro === true || p.isRetro === 'true',
-      };
+  for (const p of rawList) {
+    if (!p || typeof p !== 'object' || !(p.name || p.planet_name)) continue;
+
+    const name = String(p.name || p.planet_name).trim();
+    if (seen.has(name.toLowerCase())) continue;
+    seen.add(name.toLowerCase());
+
+    const fullDeg = p.fullDegree !== undefined ? Number(p.fullDegree) : null;
+    const normDeg = p.normDegree !== undefined ? Number(p.normDegree) : fullDeg !== null ? fullDeg % 30 : null;
+    const sign =
+      p.sign ||
+      p.zodiac_sign_name ||
+      (p.current_sign ? ZODIAC_SIGNS[Number(p.current_sign) - 1] : null) ||
+      (fullDeg !== null ? ZODIAC_SIGNS[Math.floor((((fullDeg % 360) + 360) % 360) / 30)] : 'Unknown');
+
+    const nakshatra =
+      p.nakshatra ||
+      (fullDeg !== null && !Number.isNaN(fullDeg)
+        ? NAKSHATRAS[Math.floor((((fullDeg % 360) + 360) % 360) / (360 / 27))]
+        : '-');
+
+    const houseRaw = p.house ?? p.house_number;
+    const house = houseRaw !== undefined && houseRaw !== null ? Number(houseRaw) : name === 'Ascendant' ? 1 : null;
+
+    planets.push({
+      name,
+      sign,
+      normDegree: normDeg !== null && !Number.isNaN(normDeg) ? Number(normDeg.toFixed(2)) : null,
+      nakshatra,
+      house,
+      isRetro: p.isRetro === true || p.isRetro === 'true',
     });
+  }
 
   if (planets.length === 0) {
     throw new AstrologyApiError('API returned an unexpected or empty response.', {
